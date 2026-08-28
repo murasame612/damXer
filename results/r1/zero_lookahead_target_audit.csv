@@ -1,0 +1,10 @@
+origin,suffix_mode,max_abs_delta_before_origin,passed
+5880,zero,0.0,True
+5880,extreme,0.0,True
+5880,missing,0.0,True
+6720,zero,0.0,True
+6720,extreme,0.0,True
+6720,missing,0.0,True
+8304,zero,0.0,True
+8304,extreme,0.0,True
+8304,missing,0.0,True

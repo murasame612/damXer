@@ -1,0 +1,3 @@
+protocol,model,seeds,standardized_mse_mean,standardized_mse_sd,pooled_mae_mm_mean,pooled_mae_mm_sd,pooled_rmse_mm_mean,pooled_rmse_mm_sd,macro_channel_rmse_mm,q90_channel_rmse_mm,mean_channel_wins_vs_patchtst
+retrospective_filtered_response,DamXer,5,0.179124093467,0.006252613213,0.072267826727,0.001308102347,0.146312002356,0.005229886395,0.111245303743,0.228871709731,64
+retrospective_filtered_response,PatchTST,5,0.188629064863,0.006008961480,0.077730472864,0.001240269347,0.152181085940,0.000659878943,0.114895890655,0.242882219185,

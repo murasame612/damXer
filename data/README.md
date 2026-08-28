@@ -48,3 +48,32 @@ generic baselines yield 5593/745/1585 origins.
 
 See `schema.json` for the machine-readable contract and
 `examples/run_synthetic_smoke.py` for an executable synthetic example.
+
+## Zero-lookahead companion protocol
+
+The canonical processed tables above reproduce the retrospective paper
+benchmark. The same released incomplete source table can also generate a
+historical-only input set and a smooth zero-lookahead target:
+
+```bash
+python scripts/build_causal_forecast_dataset.py \
+  --raw-csv data/paper/source/anonymized_monitoring_2h_incomplete.csv \
+  --output-dir artifacts/zero-lookahead/inputs
+
+python scripts/build_causal_smoothed_targets.py \
+  --raw-csv data/paper/source/anonymized_monitoring_2h_incomplete.csv \
+  --output-dir artifacts/zero-lookahead/targets
+```
+
+This companion path uses training-only fill constants, LOCF, shifted/trailing
+features, and a trailing Median-5 plus right-aligned SG-9 target. After those
+training-only constants are frozen, it supports evaluated rolling forecast
+origins without post-origin input or target access.
+Frozen output hashes and perturbation checks are listed in
+[`release/zero_lookahead_protocol.json`](../release/zero_lookahead_protocol.json).
+`./reproduce.sh zero-lookahead` enforces the frozen numerical runtime. Matching
+reference SHA-256 values provide a byte-level check; otherwise the full frozen
+builder/parameters/source/runtime/schema/output manifest chain is verified.
+Pass `--input-protocol zero-lookahead --strict-paper-shape` to
+`scripts/run_paper_multiseed.py` so the runner validates these files against
+their own frozen protocol rather than the retrospective benchmark hashes.

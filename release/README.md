@@ -19,6 +19,17 @@ consumed by the frozen forecasting protocol:
 It excludes coordinates, internal paths, original-to-anonymized identifier
 mappings, owner documents, acquisition-system metadata, and model checkpoints.
 
+The source layer also drives the public zero-lookahead builders. They generate
+historical-only model inputs and a smooth target with no post-origin support;
+the expected hashes and 9/9 exact suffix-invariance result are frozen in
+[`zero_lookahead_protocol.json`](zero_lookahead_protocol.json). These generated
+files are intentionally kept separate from the canonical retrospective tables
+so both protocols remain unambiguous.
+The same receipt freezes the compact numerical runtime and CSV serialization.
+Matching reference output bytes are checked directly; any byte-level mismatch
+falls back to the generated frozen-builder/parameters/source/runtime/schema/
+output manifest chain.
+
 ## Release checks
 
 1. Re-run the strict input checks and five-seed metric verifier in the code

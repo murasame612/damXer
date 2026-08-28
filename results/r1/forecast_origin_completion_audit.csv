@@ -1,0 +1,4 @@
+protocol,completion_arm,seeds,validation_standardized_mse_mean,validation_standardized_mse_sd,test_standardized_mse_mean,test_standardized_mse_sd,pooled_mae_mm_mean,pooled_mae_mm_sd,pooled_rmse_mm_mean,pooled_rmse_mm_sd
+one_sided_raw_target,Prefix_SAITS,5,0.175223,0.005455,0.599120,0.021210,0.087706,0.001244,0.193757,0.004260
+one_sided_raw_target,Oracle_SAITS,5,0.175640,0.004938,0.599081,0.018655,0.088070,0.000965,0.194035,0.004266
+one_sided_raw_target,LOCF,5,0.158366,0.006473,0.278284,0.016354,0.080515,0.002231,0.158899,0.004354

@@ -3,6 +3,7 @@ __pycache__/
 .DS_Store
 
 .venv/
+.venv-zero-lookahead-py312/
 venv/
 .conda/
 .pytest_cache/
@@ -37,6 +38,8 @@ external/
 *.csv
 !results/paper_reported_metrics.csv
 !results/paper_seed_metrics.csv
+!results/r1/
+!results/r1/*.csv
 *.parquet
 *.feather
 *.h5

@@ -1,0 +1,125 @@
+{
+  "protocol": "damxer_zero_lookahead_public_build_v1",
+  "source": {
+    "path": "data/paper/source/anonymized_monitoring_2h_incomplete.csv",
+    "sha256": "65c9d34d9fbe8b15b837f0c5574986aec64bb80f9477d2e7b5967c1c057409d4"
+  },
+  "date_window": {
+    "start_inclusive": "2024-01-01 00:00:00",
+    "end_exclusive": "2025-12-01 00:00:00",
+    "sampling_interval_hours": 2,
+    "rows": 8400,
+    "split_rows": [5880, 840, 1680]
+  },
+  "information_availability": {
+    "inputs": "LOCF with training-only leading medians, shifted lags, and trailing-only statistics",
+    "target": "trailing Median-5 followed by a right-aligned SG-9 order-3 estimate",
+    "target_lookahead_steps": 0,
+    "target_lookahead_hours": 0,
+    "forecast_window_rule": "every model input window ends before its forecast origin"
+  },
+  "reproduction_environment": {
+    "python": "3.12",
+    "requirements": {
+      "path": "requirements-zero-lookahead.txt",
+      "sha256": "e6240e6e7884aa986caa8c0bb2fa8c236871165a12ce204bb856ca2f687902c2"
+    },
+    "packages": {
+      "numpy": "2.4.4",
+      "pandas": "3.0.3",
+      "scipy": "1.17.1"
+    },
+    "serialization": {
+      "float_format": "%.17g",
+      "line_terminator": "LF"
+    },
+    "policy": "matching reference output SHA-256 provides the strongest byte-level check; otherwise the frozen builder, parameters, source, runtime, local output hashes, schema, and zero-lookahead audit are verified through generated manifests"
+  },
+  "reference_platform": {
+    "system": "Darwin",
+    "machine": "arm64"
+  },
+  "build_contract": {
+    "date_window": {
+      "start_inclusive": "2024-01-01 00:00:00",
+      "end_exclusive": "2025-12-01 00:00:00",
+      "first": "2024-01-01 00:00:00",
+      "last": "2025-11-30 22:00:00",
+      "step_hours": 2.0,
+      "rows": 8400
+    },
+    "split": {
+      "train_rows": 5880,
+      "validation_rows": 840,
+      "test_rows": 1680
+    },
+    "input_builder_parameters": {
+      "raw_time_col": "采集时间",
+      "target_prefix": "dx_",
+      "date_start": "2024-01-01 00:00:00",
+      "date_end": "2025-12-01 00:00:00",
+      "step_hours": 2.0,
+      "train_ratio": 0.7,
+      "test_ratio": 0.2,
+      "train_end_index": 0,
+      "val_end_index": 0
+    },
+    "target_builder_parameters": {
+      "raw_time_col": "采集时间",
+      "target_prefix": "dx_",
+      "date_start": "2024-01-01 00:00:00",
+      "date_end": "2025-12-01 00:00:00",
+      "step_hours": 2.0,
+      "train_ratio": 0.7,
+      "test_ratio": 0.2,
+      "train_end_index": 0,
+      "val_end_index": 0,
+      "median_kernel": 5,
+      "sg_window": 9,
+      "sg_polyorder": 3,
+      "pred_len": 96
+    },
+    "output_schema": {
+      "input": {
+        "target": {"rows": 8400, "feature_columns": 89, "nan_count": 0},
+        "dx_only": {"rows": 8400, "feature_columns": 89, "nan_count": 0},
+        "dx_engineered_env": {"rows": 8400, "feature_columns": 168, "nan_count": 0},
+        "dx_raw_env": {"rows": 8400, "feature_columns": 200, "nan_count": 0},
+        "mask": {"rows": 8400, "mask_columns": 89, "nan_count": 0}
+      },
+      "target": {
+        "causal_target": {"rows": 8400, "feature_columns": 89, "nan_count": 0},
+        "causal_mask": {"rows": 8400, "mask_columns": 89, "nan_count": 0}
+      }
+    }
+  },
+  "builders": {
+    "scripts/build_causal_forecast_dataset.py": "7bbfa6c6d78cab52b189cfba6774113b023dc5ade0b0f74383ebc4e11080c228",
+    "scripts/build_causal_smoothed_targets.py": "db1bebf47bf3698db9d3e13d8aa83d3e31228aed80c255214b9c7f7a3ff2594b"
+  },
+  "expected_outputs": {
+    "dam_2h_causal_dx_only.csv": "32b18f26c65f9ef48ca7bf27991a280685e31353b153239c9dbf1ac1c31a1c04",
+    "dam_2h_causal_dx_engineered_env.csv": "f97c2403b8cd25ee413561d306aa4387e247f8beb2de473e88833dc1cd904667",
+    "dam_2h_causal_dx_raw_env.csv": "3f479c7883b8b0323c3f7b064e277b11d8fb46438d879944dbef17c3e0190fea",
+    "raw_dx_target_observed_values.csv": "32b18f26c65f9ef48ca7bf27991a280685e31353b153239c9dbf1ac1c31a1c04",
+    "dam_2h_target_observed_mask.csv": "16adfab421922275298e6e36aa6faf25731866efa0ebf8c4e629aebcbecebaef",
+    "causal_smoothed_dx_target.csv": "8f42e797e02f053448a12601091f302cb57d5d6b67ebb879cb22ffefe6690242",
+    "dam_2h_causal_smoothed_target_mask.csv": "16adfab421922275298e6e36aa6faf25731866efa0ebf8c4e629aebcbecebaef"
+  },
+  "audits": {
+    "public_target_suffix_perturbations": {
+      "origins": [5880, 6720, 8304],
+      "suffix_modes": ["zero", "extreme", "missing"],
+      "passed": 9,
+      "total": 9,
+      "maximum_pre_origin_change": 0.0
+    },
+    "r1_prefix_cache_forecast_origin_input_perturbations": {
+      "passed": 36,
+      "total": 36,
+      "maximum_pre_origin_change": 0.0,
+      "role": "independent Prefix-cache information-boundary audit; the released online-capable path uses the simpler LOCF builder"
+    }
+  },
+  "claim": "After training-only initialization is frozen, the released builders and audits establish the information conditions for rolling multi-step prediction and provide a direct path to online rolling inference with historical-only completion."
+}

@@ -42,14 +42,16 @@ versioned with that transformation.
 ## Intended use
 
 The package supports reproduction and extension of the paper's processed
-forecasting protocol. It must not be interpreted as a raw sensing archive, a
-real-time causal target, or a general benchmark covering multiple dams.
+forecasting protocol. It also provides a source-to-target zero-lookahead build
+for rolling-origin forecasting research. The released data are a single-site
+reference benchmark, not a raw sensing archive or a multi-dam benchmark.
 
 ## Limitations and responsible use
 
-The data originate from one earth-rockfill-dam case. Filtered response is an
-offline evaluation target. Engineered environmental features are derived from
-long monitoring histories and do not establish causal physical mechanisms.
+The data originate from one earth-rockfill-dam case. The canonical
+`filtered_response.csv` is an offline retrospective evaluation target; the
+separate zero-lookahead builder provides the historical-only alternative.
+Engineered environmental features do not establish causal physical mechanisms.
 Users must not attempt to re-identify the project, infer protected operational
 details, or combine the trajectories with external sources for site discovery.
 

@@ -68,7 +68,11 @@
     "evaluation_schedule": "final_only",
     "baseline_evaluation_schedule": "per_epoch_test",
     "baseline_evaluation_schedule_overrides": {"PatchTST": "final_only"},
-    "reason": "For the frozen Optuna-selected DamXer Trial 26 and PatchTST Trial 14 configurations, the test split is evaluated once after loading the validation-best checkpoint. The older configured baselines retain their source-run per-epoch test-loader schedule for numerical compatibility; test metrics never enter checkpoint selection."
+    "reason": "For the frozen Optuna-selected DamXer Trial 26 and corrected PatchTST Trial 20 configurations, the test split is evaluated once after loading the validation-best checkpoint. The older configured baselines retain their source-run per-epoch test-loader schedule for numerical compatibility; test metrics never enter checkpoint selection.",
+    "patchtst_adapter_audit": {
+      "patch_arguments": "patch_len and patch_stride are passed explicitly to the upstream PatchTST constructor",
+      "channel_independence": "fixed at the architecture-defined value 1 and excluded from the search space"
+    }
   },
   "tslib": {
     "repository": "https://github.com/thuml/Time-Series-Library.git",
@@ -114,19 +118,19 @@
       "selection_metric": "observed-only validation MSE",
       "test_during_search": false,
       "DamXer_selected_trial": 26,
-      "PatchTST_selected_trial": 14
+      "PatchTST_selected_trial": 20
     },
     "model_overrides": {
       "PatchTST": {
-        "d_model": 192,
-        "d_ff": 576,
+        "d_model": 64,
+        "d_ff": 128,
         "n_heads": 8,
         "e_layers": 1,
-        "learning_rate": 0.001201939966041954,
-        "dropout": 0.05,
+        "learning_rate": 0.0014185817531288552,
+        "dropout": 0.2,
         "batch_size": 16,
-        "patch_len": 24,
-        "patch_stride": 4,
+        "patch_len": 16,
+        "patch_stride": 8,
         "channel_independence": 1
       }
     }
@@ -135,7 +139,7 @@
     "DamXer": {"val_mse_mean": 0.135669663159, "val_mse_std": 0.003470574026, "test_mse_mean": 0.179124093467, "test_mse_std": 0.006252613213},
     "DamXer reduced-lag ENV": {"val_mse_mean": 0.133496694662, "val_mse_std": 0.003077632480, "test_mse_mean": 0.192780355588, "test_mse_std": 0.006758862274},
     "DamXer displacement only": {"val_mse_mean": 0.138165207693, "val_mse_std": 0.001175370382, "test_mse_mean": 0.203902499186, "test_mse_std": 0.010495816129},
-    "PatchTST": {"val_mse_mean": 0.131209642508, "val_mse_std": 0.002498968937, "test_mse_mean": 0.195999668495, "test_mse_std": 0.007284551059},
+    "PatchTST": {"val_mse_mean": 0.127210126768, "val_mse_std": 0.000568637428, "test_mse_mean": 0.188629064863, "test_mse_std": 0.006008961480},
     "iTransformer (dx only)": {"val_mse_mean": 0.138195684552, "val_mse_std": 0.000990507006, "test_mse_mean": 0.204762735963, "test_mse_std": 0.003854824569},
     "iTransformer+raw ENV (720)": {"val_mse_mean": 0.134338907956, "val_mse_std": 0.005065363410, "test_mse_mean": 0.263851156986, "test_mse_std": 0.023453731915},
     "DLinear": {"val_mse_mean": 0.146367561817, "val_mse_std": 0.002025845259, "test_mse_mean": 0.290825617313, "test_mse_std": 0.010514318716},

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the frozen DamXer paper configuration over multiple random seeds."""
+"""Run the frozen DamXer configuration over supported input protocols and seeds."""
 
 from __future__ import annotations
 
@@ -13,17 +13,175 @@ from pathlib import Path
 
 import pandas as pd
 
-from paper_protocol import (
-    DEFAULT_CONFIG,
-    assert_canonical_hashes,
-    file_record,
-    git_provenance,
-    load_config,
-    require_clean_git,
-    runtime_versions,
-    sha256_file,
+if __package__:
+    from .paper_protocol import (
+        DEFAULT_CONFIG,
+        assert_canonical_hashes,
+        file_record,
+        git_provenance,
+        load_config,
+        require_clean_git,
+        runtime_versions,
+        sha256_file,
+    )
+    from .train_damxer import build_token_specs
+else:
+    from paper_protocol import (
+        DEFAULT_CONFIG,
+        assert_canonical_hashes,
+        file_record,
+        git_provenance,
+        load_config,
+        require_clean_git,
+        runtime_versions,
+        sha256_file,
+    )
+    from train_damxer import build_token_specs
+
+
+ZERO_LOOKAHEAD_RECEIPT = (
+    Path(__file__).resolve().parents[1] / "release" / "zero_lookahead_protocol.json"
 )
-from train_damxer import build_token_specs
+ZERO_LOOKAHEAD_ROLE_FILES = {
+    "dx": "dam_2h_causal_dx_only.csv",
+    "engineered": "dam_2h_causal_dx_engineered_env.csv",
+    "target": "causal_smoothed_dx_target.csv",
+    "mask": "dam_2h_causal_smoothed_target_mask.csv",
+}
+ZERO_LOOKAHEAD_MANIFEST_OUTPUTS = {
+    "dx": ("input", "dx_only"),
+    "engineered": ("input", "dx_engineered_env"),
+    "target": ("target", "causal_target"),
+    "mask": ("target", "causal_mask"),
+}
+
+
+def zero_lookahead_expected_hashes(paths: dict[str, Path]) -> tuple[dict[str, str], dict]:
+    """Bind every zero-lookahead input role to its unique frozen artifact."""
+
+    receipt = json.loads(ZERO_LOOKAHEAD_RECEIPT.read_text(encoding="utf-8"))
+    frozen_outputs = receipt["expected_outputs"]
+    expected_hashes = {}
+    for role, required_name in ZERO_LOOKAHEAD_ROLE_FILES.items():
+        actual_name = paths[role].name
+        if actual_name != required_name:
+            raise ValueError(
+                f"zero-lookahead {role} must be {required_name!r}, got {actual_name!r}"
+            )
+        expected_hashes[role] = frozen_outputs[required_name]
+    return expected_hashes, receipt
+
+
+def validate_zero_lookahead_manifests(
+    paths: dict[str, Path],
+    records: dict[str, dict],
+    receipt: dict,
+) -> dict:
+    """Validate a platform-local build through its immutable provenance chain."""
+
+    manifest_paths = {
+        "input": paths["dx"].parent / "manifest.json",
+        "target": paths["target"].parent / "manifest.json",
+    }
+    missing = [str(path) for path in manifest_paths.values() if not path.is_file()]
+    if missing:
+        raise ValueError(
+            "zero-lookahead reference hashes differ and platform build manifests "
+            f"are missing: {missing}"
+        )
+    manifests = {
+        name: json.loads(path.read_text(encoding="utf-8"))
+        for name, path in manifest_paths.items()
+    }
+    expected_protocols = {
+        "input": "causal_rolling_origin_v1",
+        "target": "causal_smoothed_target_v1",
+    }
+    expected_builders = {
+        "input": "scripts/build_causal_forecast_dataset.py",
+        "target": "scripts/build_causal_smoothed_targets.py",
+    }
+    expected_runtime = receipt["reproduction_environment"]
+    contract = receipt["build_contract"]
+    errors = []
+    for name, manifest in manifests.items():
+        if manifest.get("protocol") != expected_protocols[name]:
+            errors.append(f"{name} manifest protocol")
+        builder = manifest.get("builder", {})
+        builder_path = expected_builders[name]
+        if builder.get("path") != builder_path:
+            errors.append(f"{name} manifest builder path")
+        if builder.get("sha256") != receipt["builders"][builder_path]:
+            errors.append(f"{name} manifest builder sha256")
+        if manifest.get("source", {}).get("sha256") != receipt["source"]["sha256"]:
+            errors.append(f"{name} manifest source sha256")
+        runtime = manifest.get("runtime", {})
+        if runtime.get("python") != expected_runtime["python"]:
+            errors.append(f"{name} manifest Python runtime")
+        if runtime.get("packages") != expected_runtime["packages"]:
+            errors.append(f"{name} manifest package runtime")
+        serialization = manifest.get("serialization", {})
+        for key, value in expected_runtime["serialization"].items():
+            if serialization.get(key) != value:
+                errors.append(f"{name} manifest serialization {key}")
+        expected_parameters = contract[f"{name}_builder_parameters"]
+        if manifest.get("build_parameters") != expected_parameters:
+            errors.append(f"{name} manifest build parameters")
+        for key, value in contract["date_window"].items():
+            if manifest.get("date_window", {}).get(key) != value:
+                errors.append(f"{name} manifest date window {key}")
+        for key, value in contract["split"].items():
+            if manifest.get("split", {}).get(key) != value:
+                errors.append(f"{name} manifest split {key}")
+        for output_key, expected_schema in contract["output_schema"][name].items():
+            output = manifest.get("outputs", {}).get(output_key, {})
+            for key, value in expected_schema.items():
+                if output.get(key) != value:
+                    errors.append(f"{name} {output_key} schema {key}")
+
+    for role, (manifest_name, output_key) in ZERO_LOOKAHEAD_MANIFEST_OUTPUTS.items():
+        output = manifests[manifest_name].get("outputs", {}).get(output_key, {})
+        if Path(output.get("path", "")).name != ZERO_LOOKAHEAD_ROLE_FILES[role]:
+            errors.append(f"{role} manifest output role")
+        if output.get("sha256") != records[role]["sha256"]:
+            errors.append(f"{role} manifest output sha256")
+
+    target_manifest = manifests["target"]
+    target_dimension = contract["output_schema"]["target"]["causal_target"][
+        "feature_columns"
+    ]
+    if manifests["input"].get("target", {}).get("dimension") != target_dimension:
+        errors.append("input target dimension")
+    if target_manifest.get("target_dimension") != target_dimension:
+        errors.append("target dimension")
+    causal_filter = target_manifest.get("filter", {}).get("causal", {})
+    if causal_filter.get("lookahead_steps") != 0 or causal_filter.get("lookahead_hours") != 0.0:
+        errors.append("target causal lookahead")
+    invariance = target_manifest.get("future_invariance", [])
+    if (
+        not target_manifest.get("all_causal_future_invariance_passed")
+        or len(invariance) != 9
+        or max(
+            (float(row.get("max_abs_delta_before_origin", float("inf"))) for row in invariance),
+            default=float("inf"),
+        )
+        != 0.0
+    ):
+        errors.append("target manifest suffix-invariance audit")
+    if errors:
+        raise ValueError(
+            "zero-lookahead platform provenance validation failed: " + ", ".join(errors)
+        )
+    return {
+        "mode": "platform_manifest_provenance",
+        "reference_output_sha256_match": False,
+        "generation_platform": {
+            name: manifest["runtime"]["platform"] for name, manifest in manifests.items()
+        },
+        "manifests": {
+            name: file_record(path) for name, path in manifest_paths.items()
+        },
+    }
 
 
 def parse_args() -> argparse.Namespace:
@@ -35,6 +193,12 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--config", default=str(DEFAULT_CONFIG))
     parser.add_argument("--dx-variant", default="dam_2h_saits_dx_only_nomask.csv")
     parser.add_argument("--engineered-variant", default="dam_2h_saits_dx_engineered_env_nomask.csv")
+    parser.add_argument(
+        "--input-protocol",
+        choices=["retrospective", "zero-lookahead"],
+        default="retrospective",
+        help="Select the frozen input hashes used by --strict-paper-shape.",
+    )
     parser.add_argument("--variant", choices=["full", "no_lag_env", "no_env"], default="full")
     parser.add_argument("--seeds", default="")
     parser.add_argument("--gpu", type=int, default=0)
@@ -94,6 +258,7 @@ def load_and_validate(args: argparse.Namespace, config: dict) -> dict:
     env_columns = engineered_columns[len(dx_columns) :]
     token_count = len(build_token_specs(env_columns, "lag"))
     report = {
+        "input_protocol": args.input_protocol,
         "rows": n_rows,
         "first_date": dates[0] if dates else None,
         "last_date": dates[-1] if dates else None,
@@ -118,16 +283,37 @@ def load_and_validate(args: argparse.Namespace, config: dict) -> dict:
         mismatches = {key: (report[key], value) for key, value in expected.items() if report[key] != value}
         if mismatches:
             raise ValueError(f"inputs do not match the paper protocol: {mismatches}")
-        hashes = protocol["canonical_sha256"]
-        assert_canonical_hashes(
-            report["files"],
-            {
+        if args.input_protocol == "retrospective":
+            hashes = protocol["canonical_sha256"]
+            expected_hashes = {
                 "dx": hashes["dx_input"],
                 "engineered": hashes["engineered_input"],
                 "target": hashes["target"],
                 "mask": hashes["mask"],
-            },
-        )
+            }
+            assert_canonical_hashes(report["files"], expected_hashes)
+        else:
+            expected_hashes, receipt = zero_lookahead_expected_hashes(paths)
+            report["zero_lookahead_receipt"] = file_record(ZERO_LOOKAHEAD_RECEIPT)
+            reference_mismatches = {
+                role: {
+                    "actual": report["files"][role]["sha256"],
+                    "expected": expected,
+                }
+                for role, expected in expected_hashes.items()
+                if report["files"][role]["sha256"] != expected
+            }
+            if reference_mismatches:
+                validation = validate_zero_lookahead_manifests(
+                    paths, report["files"], receipt
+                )
+                validation["reference_hash_mismatches"] = reference_mismatches
+            else:
+                validation = {
+                    "mode": "reference_output_sha256",
+                    "reference_output_sha256_match": True,
+                }
+            report["zero_lookahead_validation"] = validation
     return report
 
 

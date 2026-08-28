@@ -120,6 +120,34 @@ class DamXerCoreTests(unittest.TestCase):
                     statistics.stdev(values), expected[f"{split}_mse_std"], places=10
                 )
 
+        damxer = {
+            int(row["seed"]): float(row["test_mse"])
+            for row in rows
+            if row["variant"] == "DamXer"
+        }
+        patchtst = {
+            int(row["seed"]): float(row["test_mse"])
+            for row in rows
+            if row["variant"] == "PatchTST"
+        }
+        self.assertEqual(sum(damxer[seed] < patchtst[seed] for seed in damxer), 5)
+
+    def test_reported_table_matches_frozen_config(self) -> None:
+        _, config = load_config()
+        path = Path(__file__).resolve().parents[1] / "results" / "paper_reported_metrics.csv"
+        with path.open(newline="", encoding="utf-8") as handle:
+            rows = {row["setting"]: row for row in csv.DictReader(handle)}
+        self.assertEqual(set(rows), set(config["expected_metrics"]))
+        for setting, expected in config["expected_metrics"].items():
+            row = rows[setting]
+            for split in ("val", "test"):
+                for field in ("mean", "std"):
+                    self.assertAlmostEqual(
+                        float(row[f"{split}_observed_mse_{field}"]),
+                        expected[f"{split}_mse_{field}"],
+                        places=10,
+                    )
+
 
 if __name__ == "__main__":
     unittest.main()

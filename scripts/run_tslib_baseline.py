@@ -274,6 +274,20 @@ def build_model(model_name, channels, seq_len, pred_len, args):
         seg_len=96,
     )
     module = __import__(f"models.{model_name}", fromlist=["Model"])
+    if model_name == "PatchTST":
+        if args.channel_independence != 1:
+            raise ValueError(
+                "The pinned Time-Series-Library PatchTST implementation is "
+                "channel-independent; --channel_independence must be 1."
+            )
+        # The upstream PatchTST constructor takes patch_len and stride as
+        # explicit arguments; putting them only on cfg leaves the default
+        # 16/8 pair active and makes a patch-size search ineffective.
+        return module.Model(
+            cfg,
+            patch_len=args.patch_len,
+            stride=args.patch_stride,
+        ).float()
     return module.Model(cfg).float()
 
 

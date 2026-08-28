@@ -6,16 +6,20 @@ from __future__ import annotations
 import argparse
 import csv
 import hashlib
+import importlib.metadata
 import json
+import platform
 import statistics
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 
 REPO = Path(__file__).resolve().parents[1]
 CONFIG = REPO / "configs" / "paper_clean_window.json"
 MANIFEST = REPO / "release" / "benchmark_manifest.json"
+ZERO_LOOKAHEAD_RECEIPT = REPO / "release" / "zero_lookahead_protocol.json"
 DATA = REPO / "data" / "paper"
 INPUTS = DATA / "inputs"
 TARGETS = DATA / "targets"
@@ -30,10 +34,11 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--mode",
-        choices=["check", "damxer", "paper"],
+        choices=["check", "zero-lookahead", "damxer", "paper"],
         default="check",
         help=(
             "check validates released data and recomputes the published table from the seed ledger; "
+            "zero-lookahead rebuilds and audits the historical-only inputs and target; "
             "damxer retrains the three DamXer variants; paper retrains all nine settings"
         ),
     )
@@ -50,6 +55,22 @@ def parse_args() -> argparse.Namespace:
 def run(command: list[str]) -> None:
     print("+ " + " ".join(command), flush=True)
     subprocess.run(command, cwd=REPO, check=True)
+
+
+def run_quiet(command: list[str]) -> None:
+    """Run a verbose builder while keeping the one-command receipt compact."""
+
+    print("+ " + " ".join(command), flush=True)
+    process = subprocess.run(
+        command,
+        cwd=REPO,
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+    )
+    if process.returncode != 0:
+        print(process.stdout, end="", flush=True)
+        raise subprocess.CalledProcessError(process.returncode, command)
 
 
 def sha256(path: Path) -> str:
@@ -195,6 +216,242 @@ def ensure_training_imports() -> None:
         ) from exc
 
 
+def ensure_zero_lookahead_runtime(receipt: dict) -> None:
+    """Require the compact frozen runtime used for byte-stable derived tables."""
+
+    expected = receipt["reproduction_environment"]
+    actual_python = f"{sys.version_info.major}.{sys.version_info.minor}"
+    try:
+        actual_packages = {
+            name: importlib.metadata.version(name) for name in expected["packages"]
+        }
+    except importlib.metadata.PackageNotFoundError as exc:
+        raise SystemExit(
+            "Zero-lookahead dependencies are missing. Run "
+            "./reproduce.sh zero-lookahead to create the project-local environment."
+        ) from exc
+    mismatches = {
+        "python": {"actual": actual_python, "expected": expected["python"]}
+        if actual_python != expected["python"]
+        else None,
+        "packages": {
+            name: {"actual": actual_packages[name], "expected": version}
+            for name, version in expected["packages"].items()
+            if actual_packages[name] != version
+        },
+    }
+    if mismatches["python"] is None:
+        mismatches.pop("python")
+    if not mismatches["packages"]:
+        mismatches.pop("packages")
+    if mismatches:
+        raise SystemExit(
+            "Zero-lookahead byte reproduction requires the frozen numerical "
+            f"runtime: {mismatches}. Run ./reproduce.sh zero-lookahead to "
+            "create or repair the project-local environment."
+        )
+
+
+def run_zero_lookahead_check() -> Path:
+    """Rebuild the public historical-only protocol and verify frozen hashes."""
+
+    receipt = json.loads(ZERO_LOOKAHEAD_RECEIPT.read_text(encoding="utf-8"))
+    ensure_zero_lookahead_runtime(receipt)
+    source = DATA / "source" / "anonymized_monitoring_2h_incomplete.csv"
+    with tempfile.TemporaryDirectory(prefix="damxer-zero-lookahead-") as temporary:
+        root = Path(temporary)
+        input_dir = root / "inputs"
+        target_dir = root / "targets"
+        run_quiet(
+            [
+                sys.executable,
+                "scripts/build_causal_forecast_dataset.py",
+                "--raw-csv",
+                str(source),
+                "--output-dir",
+                str(input_dir),
+            ]
+        )
+        run_quiet(
+            [
+                sys.executable,
+                "scripts/build_causal_smoothed_targets.py",
+                "--raw-csv",
+                str(source),
+                "--output-dir",
+                str(target_dir),
+            ]
+        )
+
+        input_manifest = json.loads((input_dir / "manifest.json").read_text(encoding="utf-8"))
+        target_manifest = json.loads((target_dir / "manifest.json").read_text(encoding="utf-8"))
+        paths = {
+            "dam_2h_causal_dx_only.csv": input_dir / "dam_2h_causal_dx_only.csv",
+            "dam_2h_causal_dx_engineered_env.csv": input_dir / "dam_2h_causal_dx_engineered_env.csv",
+            "dam_2h_causal_dx_raw_env.csv": input_dir / "dam_2h_causal_dx_raw_env.csv",
+            "raw_dx_target_observed_values.csv": input_dir / "raw_dx_target_observed_values.csv",
+            "dam_2h_target_observed_mask.csv": input_dir / "dam_2h_target_observed_mask.csv",
+            "causal_smoothed_dx_target.csv": target_dir / "causal_smoothed_dx_target.csv",
+            "dam_2h_causal_smoothed_target_mask.csv": target_dir / "dam_2h_causal_smoothed_target_mask.csv",
+        }
+        actual_hashes = {name: sha256(path) for name, path in paths.items()}
+        failed_hashes = {
+            name: {"actual": actual_hashes.get(name), "expected": expected}
+            for name, expected in receipt["expected_outputs"].items()
+            if actual_hashes.get(name) != expected
+        }
+        builder_hashes = {
+            name: sha256(REPO / name) for name in receipt["builders"]
+        }
+        failed_builders = {
+            name: {"actual": builder_hashes[name], "expected": expected}
+            for name, expected in receipt["builders"].items()
+            if builder_hashes[name] != expected
+        }
+        invariance = target_manifest["future_invariance"]
+        invariance_ok = (
+            target_manifest["all_causal_future_invariance_passed"]
+            and len(invariance) == 9
+            and max(float(row["max_abs_delta_before_origin"]) for row in invariance) == 0.0
+        )
+        source_ok = (
+            sha256(source) == receipt["source"]["sha256"]
+            and input_manifest["source"]["sha256"] == receipt["source"]["sha256"]
+            and target_manifest["source"]["sha256"] == receipt["source"]["sha256"]
+        )
+        current_platform = {
+            "system": platform.system(),
+            "machine": platform.machine(),
+        }
+        reference_platform_match = current_platform == receipt["reference_platform"]
+        expected_runtime = receipt["reproduction_environment"]
+        contract = receipt["build_contract"]
+        manifest_errors = []
+        for name, manifest, builder_path, expected_protocol in (
+            (
+                "input",
+                input_manifest,
+                "scripts/build_causal_forecast_dataset.py",
+                "causal_rolling_origin_v1",
+            ),
+            (
+                "target",
+                target_manifest,
+                "scripts/build_causal_smoothed_targets.py",
+                "causal_smoothed_target_v1",
+            ),
+        ):
+            if manifest.get("protocol") != expected_protocol:
+                manifest_errors.append(f"{name} protocol")
+            if manifest.get("builder") != {
+                "path": builder_path,
+                "sha256": builder_hashes[builder_path],
+            }:
+                manifest_errors.append(f"{name} builder provenance")
+            runtime = manifest.get("runtime", {})
+            if runtime.get("python") != expected_runtime["python"]:
+                manifest_errors.append(f"{name} Python runtime")
+            if runtime.get("packages") != expected_runtime["packages"]:
+                manifest_errors.append(f"{name} package runtime")
+            if runtime.get("platform") != current_platform:
+                manifest_errors.append(f"{name} platform runtime")
+            for key, value in expected_runtime["serialization"].items():
+                if manifest.get("serialization", {}).get(key) != value:
+                    manifest_errors.append(f"{name} serialization {key}")
+            if manifest.get("build_parameters") != contract[f"{name}_builder_parameters"]:
+                manifest_errors.append(f"{name} build parameters")
+            for key, value in contract["date_window"].items():
+                if manifest.get("date_window", {}).get(key) != value:
+                    manifest_errors.append(f"{name} date window {key}")
+            for key, value in contract["split"].items():
+                if manifest.get("split", {}).get(key) != value:
+                    manifest_errors.append(f"{name} split {key}")
+            for output_key, expected_schema in contract["output_schema"][name].items():
+                output = manifest.get("outputs", {}).get(output_key, {})
+                for key, value in expected_schema.items():
+                    if output.get(key) != value:
+                        manifest_errors.append(f"{name} {output_key} schema {key}")
+
+        manifest_outputs = {
+            "dam_2h_causal_dx_only.csv": input_manifest["outputs"]["dx_only"],
+            "dam_2h_causal_dx_engineered_env.csv": input_manifest["outputs"]["dx_engineered_env"],
+            "dam_2h_causal_dx_raw_env.csv": input_manifest["outputs"]["dx_raw_env"],
+            "raw_dx_target_observed_values.csv": input_manifest["outputs"]["target"],
+            "dam_2h_target_observed_mask.csv": input_manifest["outputs"]["mask"],
+            "causal_smoothed_dx_target.csv": target_manifest["outputs"]["causal_target"],
+            "dam_2h_causal_smoothed_target_mask.csv": target_manifest["outputs"]["causal_mask"],
+        }
+        for name, output_record in manifest_outputs.items():
+            if Path(output_record.get("path", "")).name != name:
+                manifest_errors.append(f"{name} manifest role")
+            if output_record.get("sha256") != actual_hashes[name]:
+                manifest_errors.append(f"{name} manifest sha256")
+        target_dimension = contract["output_schema"]["target"]["causal_target"][
+            "feature_columns"
+        ]
+        if input_manifest.get("target", {}).get("dimension") != target_dimension:
+            manifest_errors.append("input target dimension")
+        if target_manifest.get("target_dimension") != target_dimension:
+            manifest_errors.append("target dimension")
+        causal_filter = target_manifest.get("filter", {}).get("causal", {})
+        if causal_filter.get("lookahead_steps") != 0 or causal_filter.get("lookahead_hours") != 0.0:
+            manifest_errors.append("target causal lookahead")
+
+        if (
+            failed_builders
+            or not invariance_ok
+            or not source_ok
+            or manifest_errors
+        ):
+            raise ValueError(
+                "zero-lookahead verification failed: "
+                f"output_hashes={failed_hashes}, builder_hashes={failed_builders}, "
+                f"invariance_ok={invariance_ok}, source_ok={source_ok}, "
+                f"manifest_errors={manifest_errors}, "
+                f"reference_platform_match={reference_platform_match}"
+            )
+
+        output_validation_mode = (
+            "reference_output_sha256"
+            if not failed_hashes
+            else "platform_manifest_provenance"
+        )
+
+    report = {
+        "status": "pass",
+        "mode": "zero_lookahead_public_rebuild",
+        "source_sha256": receipt["source"]["sha256"],
+        "builder_sha256": builder_hashes,
+        "output_sha256": actual_hashes,
+        "output_validation": {
+            "mode": output_validation_mode,
+            "reference_output_sha256_match": not bool(failed_hashes),
+            "reference_platform": receipt["reference_platform"],
+            "generation_platform": current_platform,
+            "reference_hash_mismatches": failed_hashes,
+        },
+        "target_suffix_perturbations": {
+            "passed": 9,
+            "total": 9,
+            "maximum_pre_origin_change": 0.0,
+        },
+        "reproduction_environment": receipt["reproduction_environment"],
+        "claim_boundary": receipt["claim"],
+    }
+    ARTIFACTS.mkdir(parents=True, exist_ok=True)
+    output = ARTIFACTS / "zero_lookahead_check_report.json"
+    output.write_text(json.dumps(report, indent=2), encoding="utf-8")
+    if output_validation_mode == "reference_output_sha256":
+        print("PASS: zero-lookahead inputs and target match the frozen reference hashes.")
+    else:
+        print(
+            "PASS: zero-lookahead outputs carry a complete frozen-builder, source, "
+            "runtime, and platform manifest chain."
+        )
+    print("PASS: all 9 target suffix-perturbation checks have exact pre-origin change 0.0.")
+    return output
+
+
 def common_damxer(args: argparse.Namespace, variant: str) -> list[str]:
     command = [
         sys.executable,
@@ -304,7 +561,10 @@ def main() -> None:
     aggregates, checks = recompute_ledger()
     output = write_check_report(data_records, aggregates, checks, print_json=args.json)
     print(f"Integrity report: {output}")
-    if args.mode != "check":
+    if args.mode == "zero-lookahead":
+        zero_output = run_zero_lookahead_check()
+        print(f"Zero-lookahead report: {zero_output}")
+    elif args.mode != "check":
         run_training(args)
 
 

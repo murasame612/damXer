@@ -1,2 +1,9 @@
 # Preserve the canonical release bytes across clone/checkouts on all platforms.
 data/paper/**/*.csv -text -diff
+
+# Keep executable protocol code and small evidence ledgers hash-stable.
+*.py text eol=lf
+*.json text eol=lf
+*.sh text eol=lf
+requirements*.txt text eol=lf
+results/r1/*.csv text eol=lf

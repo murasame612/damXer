@@ -16,6 +16,11 @@
   },
   "command": "python scripts/reproduce.py --mode damxer --device cuda --seeds 2021,2022,2023,2024,2025 --allow-dirty-code",
   "config_sha256": "7c937171d7deea13ab837acab3d38e02af011d12497b405b97316761ae6a90a2",
+  "historical_repository_snapshot": {
+    "commit": "a24f13195fdb38fb0b3904e2dc058220d4c50ad3",
+    "config_path": "configs/paper_clean_window.json",
+    "note": "This receipt predates the R1 PatchTST correction; its exact configuration remains retrievable from this immutable commit."
+  },
   "protocol": {
     "timestamps": 8400,
     "target_channels": 89,

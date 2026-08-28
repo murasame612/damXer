@@ -10,7 +10,10 @@ configurations, anonymized paper data, and executable experiment pipeline.
 ## Release status
 
 The data owner has authorized publication of the anonymized monitoring dataset
-and processed forecasting benchmark. The canonical files are under
+and processed forecasting benchmark. Together with fixed splits, observation
+masks, seed-level reference results, and executable metrics, this release is a
+reusable single-site reference benchmark for future multi-point forecasting
+methods under incomplete monitoring. The canonical files are under
 [`data/paper/`](data/paper/) and are protected by byte-size, shape, and SHA-256
 checks in [`release/benchmark_manifest.json`](release/benchmark_manifest.json).
 
@@ -40,9 +43,29 @@ frozen Time-Series-Library adapter dependency, use:
 ./reproduce.sh paper --device cuda
 ```
 
+The released source table also supports a historical-only, zero-lookahead
+build. This command reconstructs its causal inputs and smooth target in a
+temporary directory, checks the frozen hashes, and reruns all nine target
+suffix-perturbation audits:
+
+```bash
+./reproduce.sh zero-lookahead
+```
+
+The wrapper creates an isolated `.venv-zero-lookahead-py312` and enforces the
+compact frozen NumPy/pandas/SciPy runtime recorded in
+[`release/zero_lookahead_protocol.json`](release/zero_lookahead_protocol.json),
+so matching reference bytes receive the strongest exact hash check. If
+platform-level floating-point differences change those bytes, the same command
+validates the frozen builder and parameters, source, runtime, schema, local
+output hashes, and suffix-invariance chain recorded by the build manifests. It
+does not alter the general training environment.
+
 The first training command creates a project-local `.venv` and installs
 `requirements-forecasting.txt`; it never installs into the system Python. The
-full `requirements.txt` additionally includes PyPOTS for rerunning SAITS. A guided version
+zero-lookahead data check instead uses its compact, exact dependency lock in
+`requirements-zero-lookahead.txt`. The full `requirements.txt` additionally
+includes PyPOTS for rerunning SAITS. A guided version
 of the same workflow is available in
 [`notebooks/DamXer_reproduction.ipynb`](notebooks/DamXer_reproduction.ipynb).
 
@@ -61,8 +84,27 @@ matched the frozen numerical ledger at stored precision:
 
 The machine-readable execution receipt is
 [`release/reproduction_pro6000_20260723.json`](release/reproduction_pro6000_20260723.json).
-It records a release-candidate run; immutable release provenance begins with
-the eventual repository commit and tag.
+It records the original v1.0 release-candidate run and now points to the
+immutable public commit containing its exact historical configuration.
+
+## Corrected PatchTST and physical-unit result
+
+An R1 adapter audit found that the upstream PatchTST constructor requires
+`patch_len` and `stride` as explicit arguments. The public adapter now enforces
+that contract, fixes channel independence at the architecture-defined value,
+and reports a new 30-proposal validation-only search (25 completed and 5
+pruned proposals). The frozen Trial 20 configuration was evaluated once on the
+test split for each seed after validation selection.
+
+| Model | Standardized test MSE | Pooled RMSE (mm) | Macro channel RMSE (mm) | q90 channel RMSE (mm) |
+|---|---:|---:|---:|---:|
+| DamXer | **0.179124 +/- 0.006253** | **0.146312 +/- 0.005230** | **0.111245** | **0.228872** |
+| Corrected PatchTST | 0.188629 +/- 0.006009 | 0.152181 +/- 0.000660 | 0.114896 | 0.242882 |
+
+DamXer reduces standardized MSE by `5.04%` and pooled physical RMSE by
+`3.86%`. It has lower physical RMSE in all five paired seeds and lower
+five-seed mean RMSE at 64 of 89 monitoring channels. The complete per-seed and
+channel-level tables are in [`results/r1/`](results/r1/).
 
 ## What is included
 
@@ -74,6 +116,8 @@ scripts/run_completion_benchmark.py   fixed-block SAITS/KNN/ImputeFormer compari
 scripts/verify_completion_results.py  completion protocol and metric checks
 scripts/build_engineered_inputs.py    hydraulic/seepage/thermal lag features
 scripts/build_filtered_response.py    Median(5) + Savitzky--Golay(9, 3) target
+scripts/build_causal_forecast_dataset.py  historical-only rolling-origin inputs
+scripts/build_causal_smoothed_targets.py  zero-lookahead and fixed-lag targets
 scripts/train_damxer.py                model, observed-only loss, training, evaluation
 scripts/run_paper_multiseed.py         paper configuration and ablation runner
 scripts/run_paper_baselines.py         frozen generic/raw-ENV baseline runner
@@ -90,6 +134,8 @@ examples/                              synthetic data and end-to-end smoke test
 tests/                                 unit tests for masking and lag-token construction
 results/paper_reported_metrics.csv     read-only values reported in the manuscript
 results/paper_seed_metrics.csv         sanitized 45-seed-row numerical ledger
+results/r1/                            physical-unit and forecast-origin evidence
+release/zero_lookahead_protocol.json   causal-build hashes and invariance audit
 ```
 
 The core DamXer implementation does not vendor or directly depend on TimeXer.
@@ -102,7 +148,8 @@ acceptance check.
 
 ## Environment
 
-Python 3.10 or newer is recommended.
+Python 3.10 or newer is recommended for model training. Python 3.12 is the
+frozen runtime for exact-byte zero-lookahead reconstruction.
 
 ```bash
 python -m venv .venv
@@ -244,10 +291,10 @@ displacement/environmental histories of 192/720 steps, a 96-step horizon,
 16/16 patch length and stride, hidden size 160, 8 heads, 2 layers, dropout 0.25,
 observed-only Huber loss plus a 0.01 increment-loss weight, RevIN, and direct
 prediction. Model-state selection uses validation observed MSE and the test
-split is evaluated once after loading the selected checkpoint. PatchTST Trial
-14 follows the same final-only rule. The older configured baselines retain
-their source-run per-epoch test-loader schedule only for numerical compatibility;
-test metrics never enter selection in either schedule.
+split is evaluated once after loading the selected checkpoint. Corrected
+PatchTST Trial 20 follows the same final-only rule. The older configured
+baselines retain their source-run per-epoch test-loader schedule only for
+numerical compatibility; test metrics never enter selection in either schedule.
 
 ## Reproduce completion and prepare forecasting inputs
 
@@ -312,6 +359,55 @@ The target builder filters the aligned continuous series before applying the
 date slice. This preserves the two-sided context used by the retrospective
 paper protocol at the slice boundary.
 
+## Zero-lookahead rolling prediction
+
+The retrospective target above remains the public paper benchmark. A companion
+protocol builds both inputs and a smooth target for evaluated forecast origins
+after training-only initialization constants have been frozen:
+
+```bash
+python scripts/build_causal_forecast_dataset.py \
+  --raw-csv data/paper/source/anonymized_monitoring_2h_incomplete.csv \
+  --output-dir artifacts/zero-lookahead/inputs
+
+python scripts/build_causal_smoothed_targets.py \
+  --raw-csv data/paper/source/anonymized_monitoring_2h_incomplete.csv \
+  --output-dir artifacts/zero-lookahead/targets
+```
+
+The input builder uses LOCF, training-only leading medians, shifted lags, and
+trailing statistics. The target uses trailing Median-5 followed by a
+right-aligned SG-9 estimate. Each input window ends before its forecast origin,
+and the target at time `t` reads no sample after `t`. The released target build
+passes 9/9 zero/extreme/missing suffix perturbations with exact maximum
+pre-origin change `0.0`.
+
+Use the generated files with the unchanged DamXer runner:
+
+```bash
+python scripts/run_paper_multiseed.py \
+  --data-root artifacts/zero-lookahead/inputs \
+  --dx-variant dam_2h_causal_dx_only.csv \
+  --engineered-variant dam_2h_causal_dx_engineered_env.csv \
+  --input-protocol zero-lookahead \
+  --target-csv artifacts/zero-lookahead/targets/causal_smoothed_dx_target.csv \
+  --mask-csv artifacts/zero-lookahead/targets/dam_2h_causal_smoothed_target_mask.csv \
+  --output-dir artifacts/zero-lookahead/full \
+  --strict-paper-shape \
+  --variant full \
+  --device cuda
+```
+
+This forecast-origin path shows that DamXer can issue rolling multi-step
+forecasts as new observations arrive, providing the algorithmic basis for
+online rolling inference and forecast refresh. Production systems can place
+streaming ingestion, health monitoring, and alert workflows around this
+forecasting core.
+
+In this repository, `causal` describes forecast-origin information
+availability; it is not a claim of causal inference about environmental
+drivers.
+
 ## Verify reproduced metrics
 
 After the three DamXer variants and two baseline profiles finish, verify all
@@ -341,6 +437,8 @@ tables needed to rerun DamXer.
   accuracy.
 - The fast check reaggregates published seed-level values; only `damxer` or
   `paper` mode performs fresh training on the released data.
+- The zero-lookahead rebuild verifies forecast-origin information availability
+  and creates model-ready rolling-prediction inputs and targets.
 - The exact source package build was not preserved. A fresh five-seed GPU run
   is therefore checked with the declared aggregate MSE tolerance (default
   `0.005`), not by requiring bitwise identity across CUDA hardware and releases.

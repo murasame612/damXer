@@ -1,0 +1,3 @@
+artifact_role,protocol,checkpoint_selection,arm,seeds,test_standardized_mse,pooled_mae_mm,pooled_rmse_mm,macro_channel_rmse_mm,q90_channel_rmse_mm,channel_wins_vs_noenv,lead_wins_vs_noenv
+frozen_r1_evidence_snapshot,zero_lookahead_smoothed,validation_physical_rmse_with_2pct_standardized_guard,Full,5,0.224127390941,0.075714790500,0.156035975482,0.118741206816,0.263777904385,32,0
+frozen_r1_evidence_snapshot,zero_lookahead_smoothed,validation_physical_rmse_with_2pct_standardized_guard,NoENV,5,0.229321259998,0.075863800432,0.152538080248,0.116473465210,0.243438529734,,
